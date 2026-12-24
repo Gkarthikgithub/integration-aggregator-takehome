@@ -1,6 +1,6 @@
 import uuid
 from fastapi import BackgroundTasks
-from services.github import *
+from app.services.github import *
 
 
 # Temporary in-memory job storage
