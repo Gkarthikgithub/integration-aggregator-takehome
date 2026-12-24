@@ -44,9 +44,13 @@ async def health():
 
 
 @app.get("/auth/github/login")
-async def github_login():
+async def github_login(user_id: str):
     state = secrets.token_urlsafe(32)
-    oauth_states[state] = True
+
+    oauth_states[state] = {
+        "provider": "github",
+        "user_id": user_id
+    }
 
     return await get_github_login_url(state)
 
