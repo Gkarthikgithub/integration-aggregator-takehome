@@ -1,20 +1,24 @@
 
-from fastapi import FastAPI, HTTPException, Request
-import secrets
-from models.provider import ProviderRegistrationRequest
-from services.openbao import get_provider
-from services.openbao import register_provider
-from services.github import *
-import uuid
-from fastapi import BackgroundTasks
-from workers.test_worker import jobs, process_token_request
 
-from services.github import (
+from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
+import secrets
+import uuid
+
+from app.models.provider import ProviderRegistrationRequest
+
+from app.services.openbao import (
+    get_provider,
+    register_provider
+)
+
+from app.services.github import (
     get_github_login_url,
     exchange_github_code,
     get_github_profile
-
 )
+
+from app.workers.test_worker import jobs, process_token_request
+
 oauth_states = {}
 registered_providers = {}
 
