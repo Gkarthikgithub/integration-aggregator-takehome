@@ -1,4 +1,4 @@
-
+import httpx
 from fastapi import HTTPException
 from .openbao import openbao_request
 
@@ -23,10 +23,10 @@ async def get_github_login_url(state: str):
     return response.json()
 
 
-async def exchange_github_code(code: str):
+async def exchange_github_code(code: str, user_id: str):
     response = await openbao_request(
         "POST",
-        "oauthapp/creds/local-user",
+        f"oauthapp/creds/{user_id}",
         json={
             "server": "github",
             "code": code
@@ -45,24 +45,29 @@ async def exchange_github_code(code: str):
     }
 
 
-async def get_github_profile():
+async def get_github_profile(user_id: str):
     response = await openbao_request(
         "GET",
-        "oauthapp/creds/local-user"
+        f"oauthapp/creds/{user_id}"
     )
+    
 
     if response.status_code != 200:
         raise HTTPException(
-            status_code=502,
-            detail="Unable to retrieve GitHub credentials"
+            status_code=400,
+            detail="Unable to retrieve user credentials"
         )
 
-    credentials = response.json()["data"]
-    access_token = credentials["access_token"]
+    data = response.json().get("data", {})
+    access_token = data.get("access_token")
 
-    import httpx
+    if not access_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Access token not found"
+        )
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient() as client:
         github_response = await client.get(
             "https://api.github.com/user",
             headers={
@@ -71,10 +76,12 @@ async def get_github_profile():
             }
         )
 
-    if github_response.status_code != 200:
-        raise HTTPException(
-            status_code=502,
-            detail="GitHub profile request failed"
-        )
+    github_response.raise_for_status()
 
-    return github_response.json()
+    github_profile = github_response.json()
+
+    return {
+    "application_user_id": user_id,
+    "github_user_id": github_profile.get("id"),
+    "github_username": github_profile.get("login")
+}

@@ -4,6 +4,10 @@ import secrets
 from models.provider import ProviderRegistrationRequest
 from services.openbao import get_provider
 from services.openbao import register_provider
+from services.github import *
+import uuid
+from fastapi import BackgroundTasks
+from workers.test_worker import jobs, process_token_request
 
 from services.github import (
     get_github_login_url,
@@ -43,24 +47,34 @@ async def github_login():
     return await get_github_login_url(state)
 
 
+
 @app.get("/auth/github/callback")
 async def github_callback(code: str, state: str):
 
-    if state not in oauth_states:
+    oauth_data = oauth_states.pop(state, None)
+
+    if not oauth_data:
         raise HTTPException(
             status_code=400,
             detail="Invalid or expired OAuth state"
         )
 
-    # Consume state so it cannot be reused
-    del oauth_states[state]
+    if oauth_data["provider"] != "github":
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported provider callback"
+        )
 
-    return await exchange_github_code(code)
+    return await exchange_github_code(
+        code,
+        oauth_data["user_id"]
+    )
 
 
-@app.get("/integrations/github/profile")
-async def github_profile():
-    return await get_github_profile()
+
+@app.get("/integrations/github/users/{user_id}/profile")
+async def github_profile(user_id: str):
+    return await get_github_profile(user_id)
 
 
 @app.post("/providers")
@@ -111,8 +125,63 @@ async def connect_provider(provider: str, user_id: str):
     return await get_github_login_url(state)
 
 
-@app.get("/debug/providers")
-async def debug_providers():
+@app.get("/debug/provider/{name}")
+async def debug_provider(name: str):
+    result = await get_provider(name)
+
     return {
-        "registered_providers": registered_providers
+        "provider_name": name,
+        "provider_config": result
     }
+
+
+@app.post("/providers/{provider}/users/{user_id}/token", status_code=202)
+async def request_token(
+    provider: str,
+    user_id: str,
+    background_tasks: BackgroundTasks
+):
+    provider = provider.lower()
+
+    if provider != "github":
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported provider"
+        )
+
+    job_id = str(uuid.uuid4())
+
+    jobs[job_id] = {
+        "job_id": job_id,
+        "user_id": user_id,
+        "provider": provider,
+        "status": "pending",
+        "result": None,
+        "error": None
+    }
+
+    background_tasks.add_task(
+        process_token_request,
+        job_id,
+        user_id,
+        provider
+    )
+
+    return {
+        "message": "Token retrieval request accepted",
+        "job_id": job_id,
+        "status": "pending"
+    }
+
+@app.get("/jobs/{job_id}")
+async def get_job_status(job_id: str):
+
+    job = jobs.get(job_id)
+
+    if not job:
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found"
+        )
+
+    return job
