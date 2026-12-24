@@ -1,0 +1,25 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: integration-aggregator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: integration-aggregator
+  template:
+    metadata:
+      labels:
+        app: integration-aggregator
+    spec:
+      containers:
+        - name: integration-aggregator
+          image: integration-aggregator:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: openbao-config
+
